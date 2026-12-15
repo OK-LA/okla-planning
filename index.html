@@ -512,6 +512,12 @@ tbody tr:hover td{background:#FAFAF8;}
       <div id="empCongeSansSoldeList"></div>
     </div>
 
+    <!-- MES AUTRES DEMANDES (autre motif, maladie, enfant malade) -->
+    <div class="quota-card mt-10" id="empAutresDemandesCard" style="display:none;">
+      <div style="font-weight:700;font-size:14px;margin-bottom:10px;">📌 Mes autres demandes</div>
+      <div id="empAutresDemandesList"></div>
+    </div>
+
     <!-- MES DEMANDES DE RÉCUPÉRATION -->
     <div class="quota-card mt-10" id="empRecupCard" style="display:none;">
       <div style="font-weight:700;font-size:14px;margin-bottom:10px;">⏱️ Historique de mes récupérations</div>
@@ -718,6 +724,9 @@ tbody tr:hover td{background:#FAFAF8;}
 
       <!-- Remonté au-dessus de la longue liste des 21 employés (Antoine, 2026-09-18) : une
            demande de récupération restait invisible sans faire défiler toute la page. -->
+      <div style="font-weight:600;font-size:14px;margin-bottom:12px;">📌 Autres demandes (autre motif, maladie, enfant malade) — en attente</div>
+      <div id="autresDemandesMgr" style="margin-bottom:18px;"></div>
+
       <div style="font-weight:600;font-size:14px;margin-bottom:12px;">⏱️ Récupérations d'heures — en attente</div>
       <div id="recupListeMgr" style="margin-bottom:18px;"></div>
 
@@ -3370,7 +3379,7 @@ function renderEmp(resetView=true){
   const hs = emp.heuresSupp;
   document.getElementById('empHeuresSupp').innerHTML = (hs != null && hs !== 0)
     ? `<div class="alert-mod" style="background:${hs>0?'#ECFDF5':'#FFF7ED'};border-color:${hs>0?'#A7F3D0':'#FED7AA'};color:${hs>0?'#059669':'#C2410C'};">
-        ⏱️ <strong>Compteur d'heures : ${hs>0?'+':''}${hs}h</strong> ${hs>0?'(heures supplémentaires)':'(heures à rattraper)'}
+        ⏱️ <strong>Compteur d'heures : ${hs>0?'+':''}${fmt2(hs)}h</strong> ${hs>0?'(heures supplémentaires)':'(heures à rattraper)'}
         ${hs>0?`<div style="margin-top:6px;"><a href="#" onclick="demarrerDemandeRecup();return false;" style="font-size:12px;font-weight:600;text-decoration:underline;color:#059669;">→ Faire une demande de récupération</a></div>`:''}
       </div>`
     : '';
@@ -3387,6 +3396,7 @@ function renderEmp(resetView=true){
   renderEmpRepos();
   renderEmpAbsList();
   renderEmpCongeSansSolde();
+  renderEmpAutresDemandes();
   renderEmpRecup();
   renderEmpEchanges();
   renderEmpChangementRepos();
@@ -3709,7 +3719,7 @@ async function sendReq(){
     const solde=emp.heuresSupp||0;
     if(!date||!heures){toast('Complétez la date et le nombre d\'heures');return;}
     if(heures<=0){toast('Le nombre d\'heures doit être positif');return;}
-    if(heures>solde){toast(`Solde insuffisant (${solde}h disponible(s))`);return;}
+    if(heures>solde){toast(`Solde insuffisant (${fmt2(solde)}h disponible(s))`);return;}
     // dateDebut/dateFin (colonnes réelles) portent la date ; pas de champ "date" séparé, il n'a
     // aucune colonne dans requests et ne survivrait pas à un rechargement (voir validerRecup).
     req={id:Date.now(),empId:emp.id,empName:emp.name,empEmail:emp.email,
@@ -3724,6 +3734,7 @@ async function sendReq(){
   document.getElementById('rNote').value='';
   renderEmpQuota();
   renderEmpCongeSansSolde();
+  renderEmpAutresDemandes();
   renderEmpRecup();
   renderEmpEchanges();
   renderEmpChangementRepos();
@@ -3763,7 +3774,7 @@ function notifierNouvelleDemande(req, emp){
   const emails=emailsGestionnaire();
   if(emails.length) envoyerNotifEmail(emails, `Nouvelle demande — ${label} — ${emp.name}`,
     `<p><strong>${emp.name}</strong> (${emp.site}) a envoyé une nouvelle demande :</p>
-    <p><strong>${label}</strong> — ${periode}${req.joursOuvres?` (${req.joursOuvres} jour(s) ouvré(s))`:''}${req.heuresDemandees?` (${req.heuresDemandees}h)`:''}</p>
+    <p><strong>${label}</strong> — ${periode}${req.joursOuvres?` (${fmt2(req.joursOuvres)} jour(s) ouvré(s))`:''}${req.heuresDemandees?` (${fmt2(req.heuresDemandees)}h)`:''}</p>
     ${req.note?`<p>Note : ${req.note}</p>`:''}
     <p>À traiter depuis l'application OK-LA Planning.</p>`);
   const phones=telephonesGestionnaire();
@@ -3780,7 +3791,7 @@ function renderMgr(resetView=true){
   // resetView=false = resynchronisation en arrière-plan (toutes les 30s) : on garde la vue déjà
   // choisie par l'utilisateur, refreshActiveView() suffit alors (respecte S.view).
   if(resetView) setView('mois'); else refreshActiveView();
-  renderEmpList();renderAbsList();renderParams();renderParamRotation();renderParamReposFixe();renderCongesMgr();renderCongeSansSoldeMgr();renderRecupMgr();renderReposMgr();renderEchangesMgr();renderParamMotifsAbsence();renderParamReglesEnfantMalade();renderParamTypesContrat();
+  renderEmpList();renderAbsList();renderParams();renderParamRotation();renderParamReposFixe();renderCongesMgr();renderAutresDemandesMgr();renderCongeSansSoldeMgr();renderRecupMgr();renderReposMgr();renderEchangesMgr();renderParamMotifsAbsence();renderParamReglesEnfantMalade();renderParamTypesContrat();
 }
 function switchTab(n){
   const mgrScreen = document.getElementById('sMgr');
@@ -5174,7 +5185,7 @@ function renderEmpCongeSansSolde(){
     return `<div class="conge-item">
       <div style="flex:1">
         <div style="font-weight:600;font-size:12px">${fmtFR(new Date(r.dateDebut+'T12:00'),{day:'numeric',month:'short'})} → ${fmtFR(new Date(r.dateFin+'T12:00'),{day:'numeric',month:'short'})}</div>
-        <div style="font-size:11px;color:var(--muted)">${r.joursOuvres} jour(s) ouvré(s) — non rémunéré</div>
+        <div style="font-size:11px;color:var(--muted)">${fmt2(r.joursOuvres)} jour(s) ouvré(s) — non rémunéré</div>
       </div>
       <span class="conge-status ${statusCls}">${statusLbl}</span>
     </div>`;
@@ -5194,7 +5205,7 @@ function renderEmpRecup(){
     return {date:r.dateDebut, html:`<div class="conge-item">
       <div style="flex:1">
         <div style="font-weight:600;font-size:12px">${fmtFR(new Date(r.dateDebut+'T12:00'),{day:'numeric',month:'short'})}</div>
-        <div style="font-size:11px;color:var(--muted)">${r.heuresDemandees}h demandée(s)</div>
+        <div style="font-size:11px;color:var(--muted)">${fmt2(r.heuresDemandees)}h demandée(s)</div>
       </div>
       <span class="conge-status ${statusCls}">${statusLbl}</span>
     </div>`};
@@ -5207,7 +5218,7 @@ function renderEmpRecup(){
         <div style="font-weight:600;font-size:12px">${fmtFR(new Date(l.date+'T12:00'),{day:'numeric',month:'short'})}</div>
         <div style="font-size:11px;color:var(--muted)">Ajustement du compteur par le gestionnaire</div>
       </div>
-      <span class="conge-status" style="background:${l.delta>=0?'#ECFDF5':'#FEF2F2'};color:${l.delta>=0?'#059669':'#DC2626'};">${l.delta>=0?'+':''}${l.delta}h</span>
+      <span class="conge-status" style="background:${l.delta>=0?'#ECFDF5':'#FEF2F2'};color:${l.delta>=0?'#059669':'#DC2626'};">${l.delta>=0?'+':''}${fmt2(l.delta)}h</span>
     </div>`}));
   document.getElementById('empRecupList').innerHTML = [...itemsDemandes, ...itemsDons]
     .sort((a,b)=>b.date.localeCompare(a.date)).map(x=>x.html).join('');
@@ -5587,7 +5598,7 @@ function openFicheEmp(empId){
     <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;">Historique</div>
     ${histoRecup.map(h=>`<div style="display:flex;justify-content:space-between;font-size:12px;padding:4px 0;border-bottom:1px solid var(--border);">
       <span>${fmtFR(new Date(h.date+'T12:00'),{day:'numeric',month:'short',year:'numeric'})} — ${h.type==='donne'?'Ajustement gestionnaire':'Récupération prise'}</span>
-      <strong style="color:${h.montant>=0?'#059669':'#DC2626'};">${h.montant>=0?'+':''}${h.montant}h</strong>
+      <strong style="color:${h.montant>=0?'#059669':'#DC2626'};">${h.montant>=0?'+':''}${fmt2(h.montant)}h</strong>
     </div>`).join('')}
   ` : '';
   // Enfant malade : quota calculé + jours déjà pris sur les 12 derniers mois glissants (lecture
@@ -5595,7 +5606,7 @@ function openFicheEmp(empId){
   const quotaEM = calcQuotaEnfantMalade(emp);
   const prisEM = getJoursEnfantMaladePris(empId);
   document.getElementById('ficheEnfantMaladeInfo').textContent = quotaEM>0
-    ? `Quota enfant malade : ${quotaEM} jour(s)/an — déjà pris sur les 12 derniers mois : ${prisEM} jour(s).`
+    ? `Quota enfant malade : ${fmt2(quotaEM)} jour(s)/an — déjà pris sur les 12 derniers mois : ${fmt2(prisEM)} jour(s).`
     : '';
   // Stocker l'id courant
   document.getElementById('mFicheEmp').dataset.empId = empId;
@@ -5643,15 +5654,52 @@ function calcAccrualCP(empId, depuis, jusquA){
 // AU MOMENT DU CONGÉ, plutôt que de comparer au solde du jour de la demande (qui peut être trompeur
 // si la demande porte sur une date lointaine où le salarié aura eu le temps d'acquérir plus de jours).
 function calcSoldeProjete(empId, dateProjection){
-  const emp = S.employees.find(e=>e.id===empId);
-  if(!emp) return 0;
-  let acquis;
-  if(emp.soldeCPManuel!=null && emp.soldeCPManuelDate){
-    acquis = emp.soldeCPManuel + calcAccrualCP(empId, new Date(emp.soldeCPManuelDate+'T12:00:00'), dateProjection);
-  } else {
-    acquis = calcAccrualCP(empId, getPeriodeRef().debut, dateProjection);
+  return soldeCPALaDate(empId, fmt(dateProjection));
+}
+
+// Affichage des données chiffrées : toujours 2 chiffres après la virgule (Antoine, 2026-12-15).
+function fmt2(n){ const v = Number(n); return isFinite(v) ? v.toFixed(2) : '0.00'; }
+
+// ── Solde de CP À LA DATE DEMANDÉE (Antoine, 2026-12-15) ──
+// Solde à une date D = solde de départ (solde constaté, ou début de période) + CP acquis jusqu'à D
+// − CP validés ou en attente qui COMMENCENT au plus tard à D. Un CP posé en janvier n'est donc plus
+// disponible pour une demande de février, mais un CP posé en juillet ne réduit pas le solde de janvier.
+function congesConsommantSolde(empId, excludeId){
+  return S.requests.filter(r =>
+    r.empId === empId && r.type === 'conge' && r.dateDebut && r.dateFin &&
+    (r.status === 'approved' || r.status === 'pending') &&
+    (excludeId == null || r.id != excludeId));
+}
+function pointDepartSoldeCP(emp){
+  if(emp.soldeCPManuel != null && emp.soldeCPManuelDate){
+    return {base: emp.soldeCPManuel, debutStr: emp.soldeCPManuelDate};
   }
-  return acquis - getJoursPris(empId) - getJoursEnAttente(empId);
+  return {base: -getSoldeInitial(emp.id), debutStr: fmt(getPeriodeRef().debut)};
+}
+function soldeCPALaDate(empId, dateStr, opts){
+  const emp = S.employees.find(e => e.id === empId);
+  if(!emp) return 0;
+  const pd = pointDepartSoldeCP(emp);
+  const acquis = dateStr >= pd.debutStr
+    ? calcAccrualCP(empId, new Date(pd.debutStr+'T00:00:00'), new Date(dateStr+'T00:00:00')) : 0;
+  const pris = congesConsommantSolde(empId, opts && opts.excludeId)
+    .filter(r => r.dateDebut >= pd.debutStr && r.dateDebut <= dateStr)
+    .reduce((s, r) => s + joursDecomptesConge(r), 0);
+  return Math.round((pd.base + acquis - pris) * 100) / 100;
+}
+// Un CP de `jours` jours commençant au `dateDebut` doit rester couvert par le solde acquis à SA date,
+// mais aussi à la date de chaque CP déjà posé après lui (qu'il rendrait impossible).
+function verifierSoldeCP(empId, dateDebut, jours, excludeId){
+  const autres = congesConsommantSolde(empId, excludeId);
+  const dates = [...new Set([dateDebut, ...autres.filter(r => r.dateDebut > dateDebut).map(r => r.dateDebut)])].sort();
+  const avant = soldeCPALaDate(empId, dateDebut, {excludeId});
+  for(const d of dates){
+    const apres = soldeCPALaDate(empId, d, {excludeId}) - jours;
+    if(Math.round(apres * 100) / 100 < 0){
+      return {ok:false, date:d, propre:d === dateDebut, avant:soldeCPALaDate(empId, d, {excludeId}), apres};
+    }
+  }
+  return {ok:true, avant, apres: avant - jours};
 }
 
 function calcCpResumeHTML(emp){
@@ -5662,17 +5710,17 @@ function calcCpResumeHTML(emp){
       .filter(r=>r.status==='approved' && r.dateDebut >= emp.soldeCPManuelDate)
       .reduce((sum,r)=>sum+joursDecomptesConge(r),0);
     const solde = emp.soldeCPManuel + acquisDepuis - prisDepuis;
-    return `Solde constaté le <strong>${emp.soldeCPManuelDate}</strong> : <strong>${emp.soldeCPManuel} jour(s)</strong><br>
-     Acquis depuis (2,08 j/mois, réduit si maladie) : <strong>+${acquisDepuis} jour(s)</strong><br>
-     Congés pris depuis : <strong>-${prisDepuis} jour(s)</strong><br>
+    return `Solde constaté le <strong>${emp.soldeCPManuelDate}</strong> : <strong>${fmt2(emp.soldeCPManuel)} jour(s)</strong><br>
+     Acquis depuis (2,08 j/mois, réduit si maladie) : <strong>+${fmt2(acquisDepuis)} jour(s)</strong><br>
+     Congés pris depuis : <strong>-${fmt2(prisDepuis)} jour(s)</strong><br>
      Solde actuel : <strong style="color:${solde<5?'#DC2626':'#059669'}">${solde.toFixed(2)} jour(s)</strong>`;
   }
   const periode = getPeriodeRef();
   const acquis = calcAccrualCP(emp.id, periode.debut, today);
   const cpPris = getJoursPris(emp.id);
   const solde = acquis - cpPris;
-  return `Acquis depuis le 1er juin (2,08 j/mois, réduit si maladie) : <strong>${acquis} jour(s)</strong><br>
-     Congés approuvés : <strong>${cpPris} jour(s)</strong><br>
+  return `Acquis depuis le 1er juin (2,08 j/mois, réduit si maladie) : <strong>${fmt2(acquis)} jour(s)</strong><br>
+     Congés approuvés : <strong>${fmt2(cpPris)} jour(s)</strong><br>
      Solde restant : <strong style="color:${solde<5?'#DC2626':'#059669'}">${solde.toFixed(2)} jour(s)</strong>
      <div style="font-size:11px;color:var(--muted);margin-top:6px;">Calcul automatique mensuel depuis le 1er juin (période légale) — renseigne un solde constaté ci-dessous pour partir d'une valeur réelle si besoin.</div>`;
 }
@@ -6908,6 +6956,7 @@ async function nettoyerDemandesEnAttente(){
   toast('✓ Demandes en attente nettoyées');
   updStats();
   renderCongesMgr();
+  renderAutresDemandesMgr();
   renderCongeSansSoldeMgr();
   renderRecupMgr();
   renderEchangesMgr();
@@ -7256,19 +7305,6 @@ function getJoursEnAttente(empId) {
     .reduce((sum, r) => sum + joursDecomptesConge(r), 0);
 }
 
-// Anticiper le solde disponible à la date demandée
-function getJoursDisponiblesALaDate(empId, dateDebut) {
-  const quota = getQuotaAnnuel();
-  const soldeInitial = getSoldeInitial(empId);
-  const prisAvant = getCongesEmp(empId)
-    .filter(r => r.status === 'approved' && r.type === 'conge' && r.dateFin < dateDebut)
-    .reduce((sum, r) => sum + joursDecomptesConge(r), 0);
-  const attenteAvant = getCongesEmp(empId)
-    .filter(r => r.status === 'pending' && r.type === 'conge' && r.dateFin < dateDebut)
-    .reduce((sum, r) => sum + joursDecomptesConge(r), 0);
-  return quota - soldeInitial - prisAvant - attenteAvant;
-}
-
 function getJokersUtilises(empId) {
   // Les jokers se comptent sur la période de référence en cours (1 juin N → 31 mai N+1)
   // et se réinitialisent automatiquement à chaque nouvelle période
@@ -7303,7 +7339,7 @@ function momentDemiJournee(r){ const m=/^\[(Matin|Après-midi)\]/.exec(r.note||'
 function noteSansMoment(r){ return (r.note||'').replace(/^\[(Matin|Après-midi)\]\s*/,''); }
 function libelleDureeConge(r){
   if(estDemiJourneeConge(r)) return `½ journée (3h30)${momentDemiJournee(r)?' · '+momentDemiJournee(r):''}`;
-  return `${countJoursOuvresReels(r.dateDebut,r.dateFin)}j`;
+  return `${fmt2(countJoursOuvresReels(r.dateDebut,r.dateFin))}j`;
 }
 function getDemiJokersUtilises(empId) {
   const periodeKey = `${getPeriodeRef().debut.getFullYear()}`;
@@ -7478,6 +7514,10 @@ function verifierRegleConges(empId, dateDebut, dateFin, dateRef, opts) {
   const demi = !!(opts && opts.demi);
   const jouresDemandes = demi ? 0.5 : countJoursOuvresReels(dateDebut, dateFin);
   const jokersUtilises = getJokersUtilises(empId);
+  // jokerRequis : l'avertissement correspond à une dérogation qui peut consommer un joker (hors délai,
+  // journée isolée avec un collègue déjà en congé). conflitMagasin : un collègue du magasin est déjà
+  // en congé sur une demande de plusieurs jours — étudiée au cas par cas, sans joker.
+  let jokerRequis = false, conflitMagasin = false;
 
   if (demi) {
     const engages = getDemiJokersEngages(empId);
@@ -7494,21 +7534,33 @@ function verifierRegleConges(empId, dateDebut, dateFin, dateRef, opts) {
     if (jokersUtilises >= 2) {
       errors.push(`❌ ${delaiInfo.regle}. Vos 2 jokers sont épuisés — demande impossible.`);
     } else {
+      jokerRequis = true;
       warnings.push(`⚠️ ${delaiInfo.regle}. Un joker pourra être utilisé si le gestionnaire valide (${jokersUtilises}/2).`);
     }
   } else if (delaiInfo.jours > 0 && diffJours < delaiInfo.jours) {
     if (jokersUtilises >= 2) {
       errors.push(`❌ ${delaiInfo.regle} (il reste ${diffJours}j). Vos 2 jokers sont épuisés.`);
     } else {
+      jokerRequis = true;
       warnings.push(`⚠️ ${delaiInfo.regle} (il reste ${diffJours}j). Un joker pourra être utilisé si le gestionnaire valide (${jokersUtilises}/2).`);
     }
   }
 
-  // 2. Vérif quota restant — projeté à la date de DÉBUT du congé (le solde continue de s'acquérir
-  // entre aujourd'hui et cette date), pas au solde du jour de la demande.
-  const soldeProjete = calcSoldeProjete(empId, debut);
-  if (jouresDemandes > soldeProjete) {
-    errors.push(`❌ Solde insuffisant au ${fmtFR(debut,{day:'numeric',month:'long'})} : ${jouresDemandes}j demandés, ${soldeProjete.toFixed(2)}j projetés disponibles à cette date.`);
+  // 2. Vérif du solde À LA DATE DU CONGÉ (et non au jour de la demande) : CP acquis jusqu'à cette
+  // date, moins les CP déjà validés/en attente qui commencent avant ; et le CP ne doit pas rendre
+  // impossible un CP déjà posé plus tard (Antoine, 2026-12-15). opts.excludeId : demande déjà dans
+  // la liste (validation / modification) à ne pas compter deux fois.
+  const sc = verifierSoldeCP(empId, dateDebut, jouresDemandes, opts && opts.excludeId);
+  const dateSoldeLbl = fmtFR(debut, {day:'numeric', month:'long'});
+  if (!sc.ok) {
+    if (sc.propre) {
+      errors.push(`❌ Solde insuffisant au ${dateSoldeLbl} : ${fmt2(jouresDemandes)} j demandés, ${fmt2(Math.max(0, sc.avant))} j disponibles à cette date (CP acquis à cette date, moins les CP déjà posés ou demandés avant).`);
+    } else {
+      const dLater = fmtFR(new Date(sc.date+'T12:00'), {day:'numeric', month:'long'});
+      errors.push(`❌ Ce congé rendrait impossible votre congé du ${dLater} déjà posé ou demandé : il manquerait ${fmt2(-sc.apres)} j à cette date.`);
+    }
+  } else {
+    infos.push(`ℹ️ Solde au ${dateSoldeLbl} : ${fmt2(sc.avant)} j disponibles avant cette demande, ${fmt2(sc.apres)} j après.`);
   }
 
   // 3. Vérif collègue déjà absent (max 1 par magasin)
@@ -7538,10 +7590,14 @@ function verifierRegleConges(empId, dateDebut, dateFin, dateRef, opts) {
             if (jokersUtilises >= 2) {
               errors.push(`❌ ${fmtFR(cur,{day:'numeric',month:'long'})} : ${noms} est déjà en congé à ${emp.site}. Vos 2 jokers sont épuisés — demande impossible.`);
             } else {
+              jokerRequis = true;
               warnings.push(`⚠️ ${fmtFR(cur,{day:'numeric',month:'long'})} : ${noms} est déjà en congé à ${emp.site}. Une journée peut être demandée à titre exceptionnel, avec l'accord du gestionnaire ; un joker pourra être utilisé (${jokersUtilises}/2).`);
             }
           } else {
-            errors.push(`❌ ${fmtFR(cur,{day:'numeric',month:'long'})} : ${noms} est déjà en congé à ${emp.site}. 1 seul salarié par magasin autorisé.`);
+            // Plusieurs jours : la demande reste possible, étudiée au cas par cas par le gestionnaire
+            // (qui peut la refuser), sans joker (Antoine, 2026-12-15).
+            conflitMagasin = true;
+            warnings.push(`⚠️ ${fmtFR(cur,{day:'numeric',month:'long'})} : ${noms} est déjà en congé à ${emp.site}. Votre demande peut être envoyée, le gestionnaire l'étudiera au cas par cas.`);
           }
           break;
         }
@@ -7571,7 +7627,7 @@ function verifierRegleConges(empId, dateDebut, dateFin, dateRef, opts) {
     infos.push(`ℹ️ ${feriesInclus.join(', ')} : jour(s) férié(s) chômé(s) non décompté(s) de vos CP.`);
   }
 
-  return { errors, warnings, infos, jouresDemandes };
+  return { errors, warnings, infos, jouresDemandes, jokerRequis, conflitMagasin };
 }
 
 // Vérification live d'une demande de demi-journée (jour travaillé, délai, solde, jokers demi-journée)
@@ -7609,16 +7665,16 @@ function checkCongeRealtime() {
   const nb = countJoursOuvresReels(debut, fin);
   // Congé sans solde : pas de quota CP, pas de règles de préavis à vérifier — juste un récap.
   if (document.getElementById('rType')?.value === 'conge_sans_solde') {
-    el.innerHTML = `<div style="font-size:12px;font-weight:600;color:var(--muted);">${nb} jour(s) ouvré(s) — non rémunéré(s), sans impact sur votre solde de congés payés.</div>`;
+    el.innerHTML = `<div style="font-size:12px;font-weight:600;color:var(--muted);">${fmt2(nb)} jour(s) ouvré(s) — non rémunéré(s), sans impact sur votre solde de congés payés.</div>`;
     return;
   }
   const result = verifierRegleConges(emp.id, debut, fin);
-  let html = `<div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px;">${nb} jour(s) ouvré(s)</div>`;
+  let html = `<div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px;">${fmt2(nb)} jour(s) ouvré(s)</div>`;
   result.errors.forEach(e => html += `<div class="alert-block" style="padding:8px 10px;font-size:12px;">${e}</div>`);
   result.warnings.forEach(w => html += `<div class="alert-warn2" style="padding:8px 10px;font-size:12px;">${w}</div>`);
   (result.infos||[]).forEach(i => html += `<div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:6px;padding:8px 10px;font-size:12px;color:#1D4ED8;margin-bottom:4px;">${i}</div>`);
   if (!result.errors.length && !result.warnings.length) {
-    html += `<div style="color:#059669;font-size:12px;font-weight:600;">✓ Demande valide — ${result.jouresDemandes} jour(s) ouvré(s)</div>`;
+    html += `<div style="color:#059669;font-size:12px;font-weight:600;">✓ Demande valide — ${fmt2(result.jouresDemandes)} jour(s) ouvré(s)</div>`;
   }
   el.innerHTML = html;
 }
@@ -7662,7 +7718,7 @@ function toggleCongeFields() {
   }
   if(isRecup && S.user){
     const solde = S.user.heuresSupp || 0;
-    document.getElementById('recupSoldeInfo').textContent = `Solde disponible : ${solde}h`;
+    document.getElementById('recupSoldeInfo').textContent = `Solde disponible : ${fmt2(solde)}h`;
     document.getElementById('rRecupHeures').max = solde;
   }
   // Afficher info enfant malade, avec le quota calculé selon les enfants déclarés du salarié
@@ -7674,7 +7730,7 @@ function toggleCongeFields() {
     const txtEl = document.getElementById('enfantMaladeQuotaTxt');
     if(txtEl){
       txtEl.textContent = quota>0
-        ? `Quota : ${quota} jour(s)/an pour vos ${S.user.enfants.length} enfant(s) déclaré(s). Déjà pris sur les 12 derniers mois : ${pris} jour(s).`
+        ? `Quota : ${fmt2(quota)} jour(s)/an pour vos ${S.user.enfants.length} enfant(s) déclaré(s). Déjà pris sur les 12 derniers mois : ${fmt2(pris)} jour(s).`
         : `Quota : aucun enfant déclaré dans votre fiche — contactez le gestionnaire.`;
     }
   }
@@ -7742,9 +7798,9 @@ function renderEmpQuota() {
   const periode = getPeriodeRef();
 
   document.getElementById('empQuotaGrid').innerHTML = `
-    <div class="quota-stat"><div class="quota-val" style="color:#059669">${pris}</div><div class="quota-lbl">Pris</div></div>
-    <div class="quota-stat"><div class="quota-val" style="color:#F59E0B">${attente}</div><div class="quota-lbl">En attente</div></div>
-    <div class="quota-stat"><div class="quota-val" style="color:#3B82F6">${restants}</div><div class="quota-lbl">Restants</div></div>`;
+    <div class="quota-stat"><div class="quota-val" style="color:#059669">${fmt2(pris)}</div><div class="quota-lbl">Pris</div></div>
+    <div class="quota-stat"><div class="quota-val" style="color:#F59E0B">${fmt2(attente)}</div><div class="quota-lbl">En attente</div></div>
+    <div class="quota-stat"><div class="quota-val" style="color:#3B82F6">${fmt2(restants)}</div><div class="quota-lbl">Restants</div></div>`;
 
   document.getElementById('empJokers').innerHTML =
     `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
@@ -7770,7 +7826,7 @@ function renderEmpQuota() {
   const mesDemandes = [...demandesPeriode, ...demandesPendantesAutrePeriode];
   let h = mesDemandes.length ? '' : '<div style="font-size:12px;color:var(--muted);">Aucune demande cette année</div>';
   mesDemandes.forEach(r => {
-    const nb = estDemiJourneeConge(r) ? '½ journée (3h30)'+(momentDemiJournee(r)?' · '+momentDemiJournee(r):'') : `${countJoursOuvres(r.dateDebut, r.dateFin)} jour(s) ouvré(s)`;
+    const nb = estDemiJourneeConge(r) ? '½ journée (3h30)'+(momentDemiJournee(r)?' · '+momentDemiJournee(r):'') : `${fmt2(countJoursOuvres(r.dateDebut, r.dateFin))} jour(s) ouvré(s)`;
     const statusCls = r.status==='approved'?'cs-ok':r.status==='refused'?'cs-refused':r.status==='cancelled'?'cs-refused':'cs-pending';
     const statusLbl = r.status==='approved'?'Validé':r.status==='refused'?'Refusé':r.status==='cancelled'?'Annulé par le gestionnaire':'En attente';
     h += `<div class="conge-item">
@@ -7821,9 +7877,9 @@ function renderCongesRecap(){
         </div>
       </td>
       <td>${sPill(r.emp.site)}</td>
-      <td style="font-weight:600;color:#059669;">${r.pris}</td>
-      <td style="color:${r.attente>0?'#C2410C':'var(--muted)'};">${r.attente}</td>
-      <td style="font-weight:700;color:${restantsColor};">${r.restants}</td>
+      <td style="font-weight:600;color:#059669;">${fmt2(r.pris)}</td>
+      <td style="color:${r.attente>0?'#C2410C':'var(--muted)'};">${fmt2(r.attente)}</td>
+      <td style="font-weight:700;color:${restantsColor};">${fmt2(r.restants)}</td>
       <td>${r.jokers}/2</td>
       <td style="font-size:12px;">${derniereStr}</td>
     </tr>`;
@@ -7868,8 +7924,8 @@ function renderCongesMgr() {
           <div style="font-size:11px;color:var(--muted)">${sPill(emp.site)}</div>
         </div>
         <div style="text-align:right;font-size:12px;">
-          <span style="font-weight:700;color:${restants<=3?'#DC2626':restants<=7?'#F59E0B':'#059669'}">${restants}j restants</span>
-          <div style="color:var(--muted)">${pris}/${getQuotaAnnuel()} pris</div>
+          <span style="font-weight:700;color:${restants<=3?'#DC2626':restants<=7?'#F59E0B':'#059669'}">${fmt2(restants)}j restants</span>
+          <div style="color:var(--muted)">${fmt2(pris)}/${fmt2(getQuotaAnnuel())} pris</div>
         </div>
       </div>
       <div class="quota-bar-wrap"><div class="quota-bar" style="width:${pct}%;background:${pct>80?'#DC2626':pct>50?'#F59E0B':'#059669'};"></div></div>
@@ -7878,7 +7934,7 @@ function renderCongesMgr() {
         <span style="font-size:11px;color:var(--muted)">${jokers}/2 jokers</span>
         <button class="btn btn-sm" title="Retirer un joker utilisé" onclick="ajusterJokers('${emp.id}',-1)" style="padding:0 7px;font-size:12px;${jokers<=0?'opacity:.35;pointer-events:none;':''}">−</button>
         <button class="btn btn-sm" title="Compter un joker de plus" onclick="ajusterJokers('${emp.id}',1)" style="padding:0 7px;font-size:12px;${jokers>=2?'opacity:.35;pointer-events:none;':''}">+</button>
-        ${attente>0?`<span style="margin-left:auto;font-size:11px;background:#FFF7ED;color:#C2410C;padding:2px 8px;border-radius:10px;font-weight:600;">${attente}j en attente</span>`:''}
+        ${attente>0?`<span style="margin-left:auto;font-size:11px;background:#FFF7ED;color:#C2410C;padding:2px 8px;border-radius:10px;font-weight:600;">${fmt2(attente)}j en attente</span>`:''}
       </div>
       <div style="display:flex;align-items:center;gap:6px;margin-top:4px;">
         ${[0,1,2,3].map(i=>`<div class="joker-dot ${i<jokersDemi?'joker-used':'joker-avail'}"></div>`).join('')}
@@ -7889,7 +7945,7 @@ function renderCongesMgr() {
       ${demandes.length ? `<div style="margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
         ${demandes.map(r=>{
           const nb=libelleDureeConge(r);
-          const check=verifierRegleConges(r.empId,r.dateDebut,r.dateFin,dateDemandeConge(r),{demi:estDemiJourneeConge(r),pourValidation:true});
+          const check=verifierRegleConges(r.empId,r.dateDebut,r.dateFin,dateDemandeConge(r),{demi:estDemiJourneeConge(r),pourValidation:true,excludeId:r.id});
           return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
             <div style="flex:1;font-size:12px;">
               📅 ${fmtFR(new Date(r.dateDebut+'T12:00'),{day:'numeric',month:'short'})}→${fmtFR(new Date(r.dateFin+'T12:00'),{day:'numeric',month:'short'})} · ${nb}
@@ -8000,8 +8056,8 @@ function enregistrerModifConge(){
   // déclenche un avertissement (préavis, quota...) un joker est consommé, exactement comme si
   // c'était une nouvelle demande — sinon modifier un CP validé contournerait silencieusement ces
   // règles là où une vraie nouvelle demande les aurait respectées.
-  const check = verifierRegleConges(req.empId, nouveauDebut, nouveauFin);
-  if(check.warnings.length && !check.errors.length){
+  const check = verifierRegleConges(req.empId, nouveauDebut, nouveauFin, null, {excludeId:req.id});
+  if(check.jokerRequis && !check.errors.length){
     // Le gestionnaire a la main : plus de joker consommé automatiquement, il confirme ou non.
     if(confirm(`${check.warnings.map(w=>w.replace(/^⚠️ /,'')).join('\n')}\n\nUtiliser un joker pour cette modification ?`)) incrementJoker(req.empId);
   }
@@ -8042,18 +8098,21 @@ async function validerConge(id) {
   const req = S.requests.find(r => r.id == id);
   if (!req) return;
   const demi = estDemiJourneeConge(req);
-  const check = verifierRegleConges(req.empId, req.dateDebut, req.dateFin, dateDemandeConge(req), {demi, pourValidation:true});
-  const jokerHorsDelai = check.warnings.length && !check.errors.length;
+  const check = verifierRegleConges(req.empId, req.dateDebut, req.dateFin, dateDemandeConge(req), {demi, pourValidation:true, excludeId:req.id});
+  const jokerHorsDelai = check.jokerRequis && !check.errors.length;
+  const conflitMagasin = check.conflitMagasin && !check.errors.length;
   // Deux jokers distincts, tous deux sous le contrôle du gestionnaire (cases cochées par défaut,
   // décochables) : le joker hors délai (2/période) si la demande déroge aux règles, et le joker
   // demi-journée (4/période) pour toute demi-journée (Antoine, 2026-10-21).
-  if (jokerHorsDelai || demi) {
+  // conflitMagasin : un collègue du magasin est déjà en congé sur plusieurs jours — le gestionnaire
+  // confirme au cas par cas (pas de joker), Antoine 2026-12-15.
+  if (jokerHorsDelai || demi || conflitMagasin) {
     const emp = S.employees.find(e => e.id === req.empId);
     const dd = dateDemandeConge(req);
     _congeEnAttenteJoker = id;
     document.getElementById('mJokerTxt').innerHTML =
       `<strong>${emp ? emp.name : ''}</strong> — ${demi ? `demi-journée de CP du ${fmtFR(new Date(req.dateDebut+'T12:00'),{day:'numeric',month:'long'})}` : 'demande de CP'}, déposée${dd ? ' le '+fmtFR(dd,{day:'numeric',month:'long'}) : ''}.
-       ${jokerHorsDelai ? `<div style="color:#92400E;margin:8px 0;">${check.warnings.map(w=>w.replace(/^⚠️ /,'')).join('<br>')}</div>` : ''}
+       ${(jokerHorsDelai || conflitMagasin) ? `<div style="color:#92400E;margin:8px 0;">${check.warnings.map(w=>w.replace(/^⚠️ /,'')).join('<br>')}</div>` : ''}
        ${jokerHorsDelai ? `<label style="display:flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-weight:400;font-size:13px;"><input type="checkbox" id="mJokerHD" checked style="width:auto;"> Utiliser un joker hors délai (${getJokersUtilises(req.empId)}/2 utilisés)</label>` : ''}
        ${demi ? `<label style="display:flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-weight:400;font-size:13px;"><input type="checkbox" id="mJokerDemi" checked style="width:auto;"> Décompter un joker demi-journée (${getDemiJokersUtilises(req.empId)}/${nbJokersDemi()} utilisés)</label>` : ''}`;
     openModal('mJoker');
@@ -8128,6 +8187,66 @@ async function refuserConge(id) {
   toast('Congé refusé');
 }
 
+// ── Autres demandes (gestionnaire) : motif « autre », maladie, enfant malade ──
+// Ces demandes comptaient dans la cloche « Demandes en attente » mais n'avaient aucun écran de
+// traitement (Antoine, 2026-12-15) : le gestionnaire les accepte ou les refuse ici, le salarié voit
+// la décision dans « Mes autres demandes ». Aucune modification de planning automatique.
+const TYPES_AUTRES_DEMANDES = ['autre','maladie','enfant_malade'];
+function renderAutresDemandesMgr(){
+  const el = document.getElementById('autresDemandesMgr');
+  if(!el) return;
+  const enAttente = S.requests.filter(r=>TYPES_AUTRES_DEMANDES.includes(r.type) && r.status==='pending');
+  if(!enAttente.length){
+    el.innerHTML = '<div style="text-align:center;padding:16px;color:var(--muted);font-size:12px;">Aucune autre demande en attente</div>';
+    return;
+  }
+  el.innerHTML = enAttente.map(r=>{
+    const d = r.dateDebut ? fmtFR(new Date(r.dateDebut+'T12:00'),{day:'numeric',month:'short'}) : '';
+    const f = r.dateFin && r.dateFin!==r.dateDebut ? ' → '+fmtFR(new Date(r.dateFin+'T12:00'),{day:'numeric',month:'short'}) : '';
+    return `
+    <div class="quota-card" style="margin-bottom:10px;">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div style="flex:1;min-width:180px;">
+          <div style="font-weight:600;font-size:13px;">${r.empName}</div>
+          <div style="font-size:12px;color:var(--muted);">${LABELS_TYPE_DEMANDE[r.type]||r.type}${d?' · '+d+f:''}</div>
+          ${r.note?`<div style="font-size:12px;margin-top:4px;white-space:pre-wrap;">${r.note.replace(/</g,'&lt;')}</div>`:'<div style="font-size:11px;color:var(--muted);margin-top:2px;">Aucune précision</div>'}
+        </div>
+        <div style="display:flex;gap:5px;">
+          <button class="btn btn-sm btn-ok" onclick="traiterAutreDemande(${r.id},true)">✓ Accepter</button>
+          <button class="btn btn-sm btn-no" onclick="traiterAutreDemande(${r.id},false)">✗ Refuser</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+function traiterAutreDemande(id, accepte){
+  const req = S.requests.find(r=>r.id==id); if(!req) return;
+  req.status = accepte ? 'approved' : 'refused';
+  persist();
+  renderAutresDemandesMgr();
+  updStats();
+  toast(accepte ? '✓ Demande acceptée' : 'Demande refusée');
+}
+function renderEmpAutresDemandes(){
+  const emp=S.user; if(!emp) return;
+  const mine=S.requests.filter(r=>r.empId===emp.id && TYPES_AUTRES_DEMANDES.includes(r.type)).sort((a,b)=>b.id-a.id);
+  const card=document.getElementById('empAutresDemandesCard');
+  if(!card) return;
+  if(!mine.length){card.style.display='none';return;}
+  card.style.display='block';
+  document.getElementById('empAutresDemandesList').innerHTML = mine.map(r=>{
+    const statusCls = r.status==='approved'?'cs-ok':r.status==='refused'?'cs-refused':'cs-pending';
+    const statusLbl = r.status==='approved'?'Acceptée':r.status==='refused'?'Refusée':'En attente';
+    return `<div class="conge-item">
+      <div style="flex:1">
+        <div style="font-weight:600;font-size:12px">${LABELS_TYPE_DEMANDE[r.type]||r.type}${r.dateDebut?' — '+fmtFR(new Date(r.dateDebut+'T12:00'),{day:'numeric',month:'short'}):''}</div>
+        ${r.note?`<div style="font-size:11px;color:var(--muted);white-space:pre-wrap;">${r.note.replace(/</g,'&lt;')}</div>`:''}
+      </div>
+      <span class="conge-status ${statusCls}">${statusLbl}</span>
+    </div>`;
+  }).join('');
+}
+
 // ── Congés sans solde (gestionnaire) : hors quota CP, pas de jokers ──
 function renderCongeSansSoldeMgr(){
   const enAttente = S.requests.filter(r=>r.type==='conge_sans_solde' && r.status==='pending');
@@ -8143,7 +8262,7 @@ function renderCongeSansSoldeMgr(){
         <div style="flex:1;min-width:180px;">
           <div style="font-weight:600;font-size:13px;">${r.empName}</div>
           <div style="font-size:12px;color:var(--muted);">
-            ${fmtFR(new Date(r.dateDebut+'T12:00'),{day:'numeric',month:'short'})} → ${fmtFR(new Date(r.dateFin+'T12:00'),{day:'numeric',month:'short'})} · ${r.joursOuvres} jour(s)
+            ${fmtFR(new Date(r.dateDebut+'T12:00'),{day:'numeric',month:'short'})} → ${fmtFR(new Date(r.dateFin+'T12:00'),{day:'numeric',month:'short'})} · ${fmt2(r.joursOuvres)} jour(s)
           </div>
           ${r.note?`<div style="font-size:11px;color:var(--muted);margin-top:2px;">${r.note}</div>`:''}
         </div>
@@ -8201,7 +8320,7 @@ function renderRecupMgr(){
         <div style="flex:1;min-width:180px;">
           <div style="font-weight:600;font-size:13px;">${r.empName}</div>
           <div style="font-size:12px;color:var(--muted);">
-            ${fmtFR(new Date(r.dateDebut+'T12:00'),{day:'numeric',month:'short'})} · ${r.heuresDemandees}h demandée(s) (solde actuel : ${solde}h)
+            ${fmtFR(new Date(r.dateDebut+'T12:00'),{day:'numeric',month:'short'})} · ${fmt2(r.heuresDemandees)}h demandée(s) (solde actuel : ${fmt2(solde)}h)
           </div>
           ${r.note?`<div style="font-size:11px;color:var(--muted);margin-top:2px;">${r.note}</div>`:''}
         </div>
@@ -8219,7 +8338,7 @@ async function validerRecup(id){
   if(!emp){toast('Employé introuvable');return;}
   if(bloquerSiReposProtege([[req.empId,req.dateDebut]])) return;
   const solde = emp.heuresSupp ?? 0;
-  if(req.heuresDemandees > solde){toast(`Solde insuffisant (${solde}h disponible(s), ${req.heuresDemandees}h demandées)`);return;}
+  if(req.heuresDemandees > solde){toast(`Solde insuffisant (${fmt2(solde)}h disponible(s), ${fmt2(req.heuresDemandees)}h demandées)`);return;}
   req.status = 'approved';
   emp.heuresSupp = solde - req.heuresDemandees;
   // req.dateDebut, pas req.date : "date" n'a aucune colonne dans la table requests (seules
@@ -8440,7 +8559,7 @@ function renderSoldesInitiaux(){
       <div class="avatar" style="width:24px;height:24px;font-size:9px;background:${avc(emp.id)};flex-shrink:0;">${ini(emp.name)}</div>
       <div style="flex:1;">
         <div style="font-size:12px;font-weight:500;">${emp.name.split(' ')[0]}</div>
-        <div style="font-size:10px;color:var(--muted);">Solde actuel : <strong style="color:${soldeProjete<3?'#DC2626':soldeProjete<8?'#F59E0B':'#059669'}">${soldeProjete.toFixed(1)}j</strong></div>
+        <div style="font-size:10px;color:var(--muted);">Solde actuel : <strong style="color:${soldeProjete<3?'#DC2626':soldeProjete<8?'#F59E0B':'#059669'}">${fmt2(soldeProjete)}j</strong></div>
       </div>
       <div style="display:flex;flex-direction:column;gap:3px;align-items:flex-end;">
         <div style="display:flex;align-items:center;gap:4px;">
@@ -9063,19 +9182,19 @@ function showStatDetail(type){
     }
 
   } else if(type==='recapConges'){
-    title = `📋 Congés validés — période en cours`;
-    // Période en cours (getCongesEmp, pas ...ToutesPeriodes) : mêmes bornes que le tableau
-    // récapitulatif juste au-dessus, pour rester cohérent avec lui plutôt que de remonter tout
-    // l'historique (Antoine, 2026-09-30).
+    title = `📋 Congés validés — en cours et à venir`;
+    // Uniquement les congés validés (Antoine, 2026-10-21) : ni en attente, ni refusés, ni annulés ;
+    // et plus ceux déjà passés (Antoine, 2026-12-15). Toutes périodes confondues : un congé d'été déjà
+    // validé pour la période suivante reste à venir et doit apparaître.
     const statusLbl = {approved:'Validé',pending:'En attente',refused:'Refusé',cancelled:'Annulé'};
     const statusCls = {approved:'cs-ok',pending:'cs-pending',refused:'cs-refused',cancelled:'cs-refused'};
+    const aujourdhui = fmt(new Date());
     const rows = activeEmployees()
-      // Uniquement les congés validés (Antoine, 2026-10-21) : ni en attente, ni refusés, ni annulés.
-      .map(emp=>({emp, conges: getCongesEmp(emp.id).filter(c=>c.status==='approved').sort((a,b)=>b.dateDebut.localeCompare(a.dateDebut))}))
+      .map(emp=>({emp, conges: getCongesEmpToutesPeriodes(emp.id).filter(c=>c.status==='approved' && c.dateFin>=aujourdhui).sort((a,b)=>a.dateDebut.localeCompare(b.dateDebut))}))
       .filter(r=>r.conges.length)
       .sort((a,b)=>a.emp.name.localeCompare(b.emp.name));
     if(!rows.length){
-      html = '<div style="text-align:center;color:var(--muted);padding:20px;">Aucun congé validé cette période</div>';
+      html = '<div style="text-align:center;color:var(--muted);padding:20px;">Aucun congé validé à venir</div>';
     } else {
       html = rows.map(({emp,conges})=>`<div style="padding:10px 0;border-bottom:1px solid var(--border);">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
@@ -9083,7 +9202,7 @@ function showStatDetail(type){
           <span style="font-weight:600;font-size:13px;">${emp.name}</span>
         </div>
         ${conges.map(c=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;padding:3px 0 3px 30px;">
-          <span>${fmtFR(new Date(c.dateDebut+'T12:00'),{day:'numeric',month:'short'})} → ${fmtFR(new Date(c.dateFin+'T12:00'),{day:'numeric',month:'short',year:'numeric'})}${c.type==='conge_sans_solde'?' — sans solde':''} (${c.joursOuvres??'?'}j)</span>
+          <span>${fmtFR(new Date(c.dateDebut+'T12:00'),{day:'numeric',month:'short'})} → ${fmtFR(new Date(c.dateFin+'T12:00'),{day:'numeric',month:'short',year:'numeric'})}${c.type==='conge_sans_solde'?' — sans solde':''} (${c.type==='conge_sans_solde'?fmt2(c.joursOuvres):fmt2(joursDecomptesConge(c))}j)</span>
           <span class="conge-status ${statusCls[c.status]||'cs-pending'}" style="white-space:nowrap;">${statusLbl[c.status]||c.status}</span>
         </div>`).join('')}
       </div>`).join('');
