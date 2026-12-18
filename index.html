@@ -979,21 +979,52 @@ tbody tr:hover td{background:#FAFAF8;}
       <div class="param-card" style="margin-top:14px;">
         <h3>📤 Mettre à jour depuis un fichier Excel</h3>
         <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
-          Pour utiliser Excel au quotidien puis synchroniser régulièrement l'application : dépose le fichier planning d'un magasin, l'appli compare avec le planning déjà enregistré et ne modifie <strong>que les cases qui ont changé</strong>, sans toucher aux dates déjà passées ni aux jours non renseignés dans le fichier.
+          Pour utiliser Excel au quotidien puis synchroniser régulièrement l'application : choisissez le fichier planning d'un magasin (dans le dossier de votre choix), l'appli compare avec le planning déjà enregistré et ne modifie <strong>que les cases qui ont changé</strong>, sans toucher aux dates déjà passées ni aux jours non renseignés dans le fichier.<br>
+          <strong>Avant chaque import, une sauvegarde du planning est enregistrée dans le dossier de votre choix.</strong>
         </div>
         <div class="fg"><label>Magasin concerné par ce fichier</label>
-          <select id="excelImportSite">
+          <select id="excelImportSite" onchange="relancerAnalyseExcel()">
             <option value="">— Choisir —</option>
           </select>
         </div>
         <div class="fg" style="display:flex;align-items:center;gap:6px;">
-          <input type="checkbox" id="excelImportInclurePasse" style="width:auto;">
+          <input type="checkbox" id="excelImportInclurePasse" style="width:auto;" onchange="relancerAnalyseExcel()">
           <label for="excelImportInclurePasse" style="margin:0;">Inclure aussi les dates déjà passées (correction rétroactive, ex : un jour de cours resté marqué CP)</label>
         </div>
-        <div class="fg">
-          <input type="file" id="excelImportFile" accept=".xlsx,.xls" onchange="handleExcelFile(this)">
+        <div class="fg" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" onclick="choisirFichierExcel()">📂 Choisir le fichier Excel…</button>
+          <span id="excelImportNom" style="font-size:12px;color:var(--muted);"></span>
+          <input type="file" id="excelImportFile" accept=".xlsx,.xls" style="display:none;" onchange="handleExcelFile(this)">
         </div>
         <div id="excelImportPreview"></div>
+      </div>
+
+      <div class="param-card" style="margin-top:14px;">
+        <h3>📥 Exporter le planning en Excel</h3>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
+          Génère un fichier Excel au même format que celui de l'import (une colonne par salarié, une ligne par jour) : vous choisissez le dossier et le nom du fichier. Le fichier d'un seul magasin peut être modifié puis réimporté ci-dessus.
+        </div>
+        <div class="fg"><label>Magasin</label>
+          <select id="excelExportSite"><option value="">Tous les magasins (un onglet par magasin)</option></select>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <div class="fg" style="flex:1;min-width:140px;"><label>Du</label><input type="date" id="excelExportDu"></div>
+          <div class="fg" style="flex:1;min-width:140px;"><label>Au</label><input type="date" id="excelExportAu"></div>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="exporterPlanningExcel()">📥 Exporter en Excel…</button>
+      </div>
+
+      <div class="param-card" style="margin-top:14px;">
+        <h3>💾 Sauvegarde du planning</h3>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
+          Enregistre une copie complète du planning dans un fichier (dossier de votre choix) ou restaure une sauvegarde précédente — par exemple celle faite automatiquement avant un import. La restauration ne remet à l'identique que les cases présentes dans la sauvegarde ; les SMS déjà en attente d'envoi ne sont pas modifiés.
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-sm" onclick="sauvegarderPlanningFichier()">💾 Sauvegarder le planning…</button>
+          <button class="btn btn-sm" onclick="restaurerSauvegardePlanning()">♻️ Restaurer une sauvegarde…</button>
+          <input type="file" id="planningRestoreFile" accept=".json,application/json" style="display:none;" onchange="handleRestoreFile(this)">
+        </div>
+        <div id="planningRestorePreview"></div>
       </div>
 
       <div class="param-card" style="margin-top:14px;">
@@ -4334,6 +4365,9 @@ function buildSelects(){
   if(ficheSiteEl){ const prev=ficheSiteEl.value; ficheSiteEl.innerHTML=optionsSites; if(sites.includes(prev)) ficheSiteEl.value=prev; }
   const excelSiteEl=document.getElementById('excelImportSite');
   if(excelSiteEl){ const prev=excelSiteEl.value; excelSiteEl.innerHTML='<option value="">— Choisir —</option>'+optionsSites; excelSiteEl.value=sites.includes(prev)?prev:''; }
+  const excelExpEl=document.getElementById('excelExportSite');
+  if(excelExpEl){ const prev=excelExpEl.value; excelExpEl.innerHTML='<option value="">Tous les magasins (un onglet par magasin)</option>'+optionsSites; excelExpEl.value=sites.includes(prev)?prev:''; }
+  initExportPlanningDates();
 }
 
 function renderMonth(){
@@ -6793,6 +6827,8 @@ const PLANNING_IMPORT_DATA = {"PJ02_2025-12-29":{"type":"magasin","site":"Ham","
 const FERIE_DATES_IMPORT = ["2026-01-01","2026-04-06","2026-05-01","2026-05-08","2026-05-14","2026-07-14","2026-08-15","2026-11-01","2026-11-11","2026-12-25","2027-01-01"];
 
 async function importPlanningReel(){
+  // Sauvegarde du planning d'abord (Antoine, 2026-12-18), avant même la confirmation : voir confirmExcelImport.
+  if(!await sauvegarderPlanningAvantAction('import du planning réel (remplacement déc. 2025 → jan. 2027)')) return;
   if(!confirm('Ceci va remplacer toutes les données de planning du 29 décembre 2025 au 3 janvier 2027 par les vrais plannings importés (Ham, Longueau, Roye, Breteuil, Entrepôt). Continuer ?')) return;
 
   const codeToId = {};
@@ -6969,24 +7005,85 @@ function stripAccents(s){ return String(s).normalize('NFD').replace(/[̀-ͯ]/g,'
 
 let _excelImportStaging = null;
 
+// ── Choix du fichier / du dossier (Antoine, 2026-12-18) ──
+// Chrome/Edge (ordinateur) : vraie fenêtre « Ouvrir / Enregistrer sous » qui mémorise le dernier dossier
+// utilisé (option `id`) ; autres navigateurs : sélecteur de fichier classique et téléchargement.
+const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+async function enregistrerFichier(nom, blob, description, mime, ext){
+  if(window.showSaveFilePicker){
+    try{
+      const h = await window.showSaveFilePicker({suggestedName:nom, id:'okla-fichiers', types:[{description, accept:{[mime]:[ext]}}]});
+      const w = await h.createWritable(); await w.write(blob); await w.close();
+      return true;
+    }catch(e){
+      if(e && e.name==='AbortError') return false; // fenêtre fermée par l'utilisateur
+      console.warn('showSaveFilePicker indisponible, repli sur le téléchargement', e);
+    }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nom;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+  return true;
+}
+// Retourne un File, ou null (annulé) ; undefined = pas de fenêtre native, utiliser l'<input> de repli.
+async function ouvrirFichier(description, accept){
+  if(!window.showOpenFilePicker) return undefined;
+  try{
+    const [h] = await window.showOpenFilePicker({id:'okla-fichiers', multiple:false, types:[{description, accept}]});
+    return await h.getFile();
+  }catch(e){
+    if(e && e.name==='AbortError') return null;
+    console.warn('showOpenFilePicker indisponible, repli sur <input>', e);
+    return undefined;
+  }
+}
+function horodatageFichier(){
+  const d = new Date(), p = n=>String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}_${p(d.getHours())}h${p(d.getMinutes())}`;
+}
+
+let _excelImportWb = null, _excelImportNomFichier = '';
+async function choisirFichierExcel(){
+  if(typeof XLSX==='undefined'){ toast('❌ La librairie de lecture Excel ne s\'est pas chargée (vérifiez votre connexion internet)'); return; }
+  const f = await ouvrirFichier('Fichier Excel', {[MIME_XLSX]:['.xlsx'], 'application/vnd.ms-excel':['.xls']});
+  if(f===undefined){ document.getElementById('excelImportFile').click(); return; }
+  if(f) await traiterFichierExcel(f);
+}
 function handleExcelFile(input){
   const file = input.files?.[0];
-  if(!file) return;
+  if(file) traiterFichierExcel(file);
+  input.value = '';
+}
+function traiterFichierExcel(file){
+  if(typeof XLSX==='undefined'){ toast('❌ La librairie de lecture Excel ne s\'est pas chargée (vérifiez votre connexion internet)'); return Promise.resolve(); }
+  return new Promise(resolve=>{
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        _excelImportWb = XLSX.read(new Uint8Array(e.target.result), {type:'array', cellDates:true});
+        _excelImportNomFichier = file.name;
+        document.getElementById('excelImportNom').textContent = '📄 ' + file.name;
+        relancerAnalyseExcel();
+      } catch(err) {
+        console.error(err);
+        toast('❌ Erreur de lecture du fichier : '+err.message);
+      }
+      resolve();
+    };
+    reader.onerror = ()=>{ toast('❌ Impossible de lire ce fichier'); resolve(); };
+    reader.readAsArrayBuffer(file);
+  });
+}
+// Le fichier choisi est gardé en mémoire : changer de magasin ou cocher « dates passées » relance
+// simplement la comparaison, sans avoir à rechoisir le fichier.
+function relancerAnalyseExcel(){
+  const el = document.getElementById('excelImportPreview');
+  if(!_excelImportWb){ if(el) el.innerHTML=''; return; }
   const site = document.getElementById('excelImportSite').value;
-  if(!site){ toast('⚠️ Choisis d\'abord le magasin concerné par ce fichier'); input.value=''; return; }
-  if(typeof XLSX==='undefined'){ toast('❌ La librairie de lecture Excel ne s\'est pas chargée (vérifie ta connexion internet)'); input.value=''; return; }
-  const inclurePasse = document.getElementById('excelImportInclurePasse')?.checked||false;
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    try {
-      const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array', cellDates:true});
-      analyzeExcelImport(wb, site, inclurePasse);
-    } catch(err) {
-      console.error(err);
-      toast('❌ Erreur de lecture du fichier : '+err.message);
-    }
-  };
-  reader.readAsArrayBuffer(file);
+  _excelImportStaging = null;
+  if(!site){ el.innerHTML='<div style="margin-top:10px;font-size:12px;color:#B45309;">⚠️ Choisissez le magasin concerné par ce fichier pour lancer la comparaison.</div>'; return; }
+  analyzeExcelImport(_excelImportWb, site, document.getElementById('excelImportInclurePasse')?.checked||false);
 }
 
 // Traduit une valeur de cellule Excel en type de case de planning.
@@ -7119,12 +7216,18 @@ function renderExcelImportPreview(changes, unrecognized, unmatchedCols, assumpti
   el.innerHTML = h;
 }
 
-function confirmExcelImport(){
+async function confirmExcelImport(){
   if(!_excelImportStaging || !_excelImportStaging.changes.length) return;
   // Les repos protégés par le salarié ne sont jamais écrasés par un import.
   const changes = _excelImportStaging.changes.filter(c=>!reposVerrouille(c.empId,c.dateStr));
   const nbProteges = _excelImportStaging.changes.length - changes.length;
   if(!changes.length){toast('🔒 Tous les changements concernent des repos protégés par les salariés',4500);return;}
+  // Sauvegarde AVANT d'écrire quoi que ce soit (Antoine, 2026-12-18) : fichier complet enregistré dans
+  // le dossier choisi par le gestionnaire. Première opération asynchrone du clic, pour que la fenêtre
+  // « Enregistrer sous » soit autorisée par le navigateur.
+  const sauvegardeOk = await sauvegarderPlanningAvantAction(`import Excel — ${_excelImportStaging.site}${_excelImportNomFichier?' — '+_excelImportNomFichier:''}`);
+  if(!sauvegardeOk) return;
+  if(!_excelImportStaging) return; // l'analyse a pu être relancée pendant le choix du dossier
   changes.forEach(c=>{
     S.planning[`${c.empId}_${c.dateStr}`] = {type:c.newType, site:c.newSite, note:c.newNote};
   });
@@ -7143,7 +7246,151 @@ function confirmExcelImport(){
   toast(`✓ ${changes.length} case(s) de planning mise(s) à jour${nbProteges?` — 🔒 ${nbProteges} repos protégé(s) ignoré(s)`:''}`, nbProteges?5000:3000);
   document.getElementById('excelImportPreview').innerHTML='';
   document.getElementById('excelImportFile').value='';
-  _excelImportStaging = null;
+  document.getElementById('excelImportNom').textContent='';
+  _excelImportStaging = null; _excelImportWb = null; _excelImportNomFichier = '';
+}
+
+// ── Sauvegarde / restauration du planning (fichier JSON) ──
+// Copie complète de S.planning + liste des salariés (pour s'y retrouver à la lecture). Utilisée seule
+// (bouton « Sauvegarder le planning ») et automatiquement avant un import.
+function construireSauvegardePlanning(contexte){
+  return {
+    app:'okla-planning', type:'sauvegarde-planning', version:1,
+    creeLe:new Date().toISOString(), contexte:contexte||'',
+    employes:S.employees.map(e=>({id:e.id, name:e.name, site:e.site})),
+    nbCases:Object.keys(S.planning).length,
+    planning:S.planning
+  };
+}
+// Retourne true si la sauvegarde est faite, ou si l'utilisateur choisit explicitement de continuer sans.
+async function sauvegarderPlanningAvantAction(contexte){
+  const nom = `sauvegarde-planning-avant-import_${horodatageFichier()}.json`;
+  const blob = new Blob([JSON.stringify(construireSauvegardePlanning('Avant '+contexte))], {type:'application/json'});
+  let ok = false;
+  try { ok = await enregistrerFichier(nom, blob, 'Sauvegarde du planning', 'application/json', '.json'); }
+  catch(e){ console.warn('sauvegarde avant import', e); }
+  if(ok){ toast('💾 Sauvegarde enregistrée : '+nom, 4000); return true; }
+  return confirm('La sauvegarde du planning n\'a pas été enregistrée.\n\nContinuer l\'opération SANS sauvegarde ?');
+}
+async function sauvegarderPlanningFichier(){
+  const nom = `sauvegarde-planning_${horodatageFichier()}.json`;
+  const blob = new Blob([JSON.stringify(construireSauvegardePlanning('Sauvegarde manuelle'))], {type:'application/json'});
+  if(await enregistrerFichier(nom, blob, 'Sauvegarde du planning', 'application/json', '.json')) toast('💾 Sauvegarde enregistrée : '+nom, 4000);
+}
+let _restoreStaging = null;
+async function restaurerSauvegardePlanning(){
+  const f = await ouvrirFichier('Sauvegarde du planning', {'application/json':['.json']});
+  if(f===undefined){ document.getElementById('planningRestoreFile').click(); return; }
+  if(f) await traiterFichierRestauration(f);
+}
+function handleRestoreFile(input){
+  const file = input.files?.[0];
+  if(file) traiterFichierRestauration(file);
+  input.value = '';
+}
+async function traiterFichierRestauration(file){
+  const el = document.getElementById('planningRestorePreview');
+  _restoreStaging = null;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch(e){ el.innerHTML='<div style="color:#DC2626;font-size:12px;margin-top:8px;">❌ Ce fichier n\'est pas une sauvegarde valide.</div>'; return; }
+  if(!data || data.type!=='sauvegarde-planning' || !data.planning || typeof data.planning!=='object'){
+    el.innerHTML='<div style="color:#DC2626;font-size:12px;margin-top:8px;">❌ Ce fichier n\'est pas une sauvegarde du planning OK-LA.</div>'; return;
+  }
+  const aRestaurer = [];
+  let nbProteges = 0;
+  Object.entries(data.planning).forEach(([cle, v])=>{
+    if(!v || !v.type || cle.length<12) return;
+    const cur = S.planning[cle];
+    if(cur && cur.type===v.type && (cur.site||'')===(v.site||'') && (cur.note||'')===(v.note||'')) return; // déjà identique
+    if(reposVerrouille(cle.slice(0,-11), cle.slice(-10))){ nbProteges++; return; }
+    aRestaurer.push([cle, {type:v.type, site:v.site||'', note:v.note||''}]);
+  });
+  _restoreStaging = {aRestaurer};
+  const quand = data.creeLe ? fmtFR(new Date(data.creeLe),{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '?';
+  el.innerHTML = `<div style="margin-top:12px;padding:12px;background:#F8FAFF;border-radius:8px;border:1px solid #DBEAFE;">
+    <div style="font-size:13px;font-weight:700;margin-bottom:4px;">Sauvegarde du ${quand}</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">${data.contexte||''} — ${Object.keys(data.planning).length} cases dans le fichier.</div>
+    <div style="font-size:13px;margin-bottom:10px;"><strong>${aRestaurer.length}</strong> case(s) diffèrent du planning actuel et seront remises comme dans la sauvegarde${nbProteges?` · 🔒 ${nbProteges} repos protégé(s) ignoré(s)`:''}.</div>
+    ${aRestaurer.length?`<button class="btn btn-primary btn-sm" onclick="confirmerRestaurationPlanning()">♻️ Restaurer ces ${aRestaurer.length} case(s)</button>`:'<div style="font-size:12px;color:var(--muted);">Le planning actuel est déjà identique à cette sauvegarde.</div>'}
+  </div>`;
+}
+async function confirmerRestaurationPlanning(){
+  if(!_restoreStaging || !_restoreStaging.aRestaurer.length) return;
+  const n = _restoreStaging.aRestaurer.length;
+  // Sauvegarde de l'état actuel d'abord (1re action du clic, voir confirmExcelImport), puis confirmation.
+  const ok = await sauvegarderPlanningAvantAction('restauration d\'une sauvegarde');
+  if(!ok || !_restoreStaging) return;
+  if(!confirm(`Remettre ${n} case(s) du planning comme dans la sauvegarde ?\n\nLes modifications faites depuis sur ces cases seront perdues.`)) return;
+  _restoreStaging.aRestaurer.forEach(([cle, v])=>{ S.planning[cle] = v; });
+  _restoreStaging = null;
+  persist();
+  refreshActiveView();
+  document.getElementById('planningRestorePreview').innerHTML = '';
+  toast(`✓ ${n} case(s) restaurée(s)`, 4000);
+}
+
+// ── Export du planning en Excel (même format que l'import) ──
+// Codes inverses de mapExcelCellValue : un export relu par l'import ne doit rien changer de faux. Les
+// types sans code d'import (demi-CP, récup, types perso...) sont écrits entre parenthèses, que l'import
+// ignore ; un repos reste vide (case vide = l'import n'y touche pas).
+function codeExportCellule(c, siteFeuille){
+  if(!c) return '';
+  const t = c.type;
+  if(t==='off') return /^Remplacé\(e\) par /.test(c.note||'') ? c.note.replace(/^Remplacé\(e\) par /,'') : '';
+  if(t==='magasin' || t==='entrepotA') return 'X';
+  if(t==='entrepotB') return siteFeuille==='Entrepôt' ? '10H' : '(Entrepôt B)';
+  if(t==='maladie') return 'MALADIE';
+  if(t==='conge') return 'CP';
+  if(t==='formation') return 'COURS';
+  if(t==='vip') return 'VIP';
+  if(t==='remplacement'){
+    const token = Object.keys(EXCEL_SITE_TOKENS).find(k=>EXCEL_SITE_TOKENS[k]===c.site);
+    return (c.site && c.site!==siteFeuille && token) ? 'X'+token : 'X';
+  }
+  if(t==='demiConge') return '(½ journée)';
+  if(t==='congeSansSolde') return '(sans solde)';
+  const lbl = getAllTypes().find(x=>x.key===t)?.label || t;
+  // Garde-fou : un libellé contenant « CP », « X »+magasin, « VIP »... serait relu comme un vrai code.
+  const candidat = '('+lbl+')';
+  return mapExcelCellValue(candidat, siteFeuille, '') ? '(autre absence)' : candidat;
+}
+async function exporterPlanningExcel(){
+  if(typeof XLSX==='undefined'){ toast('❌ La librairie Excel ne s\'est pas chargée (vérifiez votre connexion internet)'); return; }
+  const siteSel = document.getElementById('excelExportSite').value;
+  const du = document.getElementById('excelExportDu').value, au = document.getElementById('excelExportAu').value;
+  if(!du || !au || au<du){ toast('⚠️ Choisissez une période valide (du … au …)'); return; }
+  if((new Date(au+'T12:00') - new Date(du+'T12:00'))/86400000 > 800){ toast('⚠️ Période trop longue (2 ans maximum)'); return; }
+  const wb = XLSX.utils.book_new();
+  const jours = ['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'];
+  const sites = siteSel ? [siteSel] : Object.keys(SC);
+  let nbFeuilles = 0;
+  sites.forEach(site=>{
+    const emps = activeEmployees().filter(e=>e.site===site);
+    if(!emps.length) return;
+    const aoa = [[`PLANNING ${site.toUpperCase()} — du ${fmtFR(new Date(du+'T12:00'),{day:'numeric',month:'long',year:'numeric'})} au ${fmtFR(new Date(au+'T12:00'),{day:'numeric',month:'long',year:'numeric'})} (export OK-LA Planning)`],
+      ['DATES','Jour','', ...emps.map(e=>e.name.split(' ')[0])]];
+    for(let d=new Date(du+'T12:00'); fmt(d)<=au; d=addDays(d,1)){
+      const dStr = fmt(d);
+      aoa.push([new Date(d), jours[d.getDay()], '', ...emps.map(e=>codeExportCellule(S.planning[`${e.id}_${dStr}`], site))]);
+    }
+    const ws = XLSX.utils.aoa_to_sheet(aoa, {cellDates:true});
+    for(let r=2; r<aoa.length; r++){ const cell = ws[XLSX.utils.encode_cell({r, c:0})]; if(cell) cell.z = 'dd/mm/yyyy'; }
+    ws['!cols'] = [{wch:12},{wch:6},{wch:3}, ...emps.map(()=>({wch:14}))];
+    XLSX.utils.book_append_sheet(wb, ws, site.replace(/[\\\/?*\[\]:]/g,' ').slice(0,31));
+    nbFeuilles++;
+  });
+  if(!nbFeuilles){ toast('Aucun salarié actif à exporter pour ce choix'); return; }
+  const out = XLSX.write(wb, {bookType:'xlsx', type:'array'});
+  const nom = `planning${siteSel?'-'+stripAccents(siteSel).toLowerCase().replace(/\s+/g,'-'):'-tous-magasins'}_${du}_${au}.xlsx`;
+  if(await enregistrerFichier(nom, new Blob([out],{type:MIME_XLSX}), 'Fichier Excel', MIME_XLSX, '.xlsx')) toast('📥 Planning exporté : '+nom, 4000);
+}
+// Dates par défaut de l'export : du début du mois en cours à la fin du mois suivant.
+function initExportPlanningDates(){
+  const duEl = document.getElementById('excelExportDu'), auEl = document.getElementById('excelExportAu');
+  if(!duEl || !auEl || duEl.value) return;
+  const n = new Date();
+  duEl.value = fmt(new Date(n.getFullYear(), n.getMonth(), 1));
+  auEl.value = fmt(new Date(n.getFullYear(), n.getMonth()+2, 0));
 }
 
 // ══ CONFIGURATION SUPABASE ══
