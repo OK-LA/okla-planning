@@ -7178,6 +7178,10 @@ function analyzeExcelImport(wb, site, inclurePasse){
       const cur = S.planning[`${info.empId}_${dateStr}`];
       const curType = cur?.type || 'off', curSite = cur?.site || site, curNote = cur?.note || '';
       if(finalType===curType && finalSite===curSite && finalNote===curNote) continue; // déjà à jour
+      // Même type et même magasin, et le fichier ne porte aucune note : la case est à jour. Sans cela, un
+      // réimport effaçait des notes précieuses (« Congé payé », « Échange avec X »...) sans rien changer
+      // d'autre (constaté sur un export relu, 2026-12-18). Seul un « remplacé(e) par … » écrit une note.
+      if(finalType===curType && finalSite===curSite && !finalNote && curType!=='off') continue;
       changes.push({empId:info.empId, dateStr, empLabel:info.label, oldType:curType, oldSite:curSite, newType:finalType, newSite:finalSite, newNote:finalNote});
     }
   }
@@ -7264,7 +7268,7 @@ function construireSauvegardePlanning(contexte){
 }
 // Retourne true si la sauvegarde est faite, ou si l'utilisateur choisit explicitement de continuer sans.
 async function sauvegarderPlanningAvantAction(contexte){
-  const nom = `sauvegarde-planning-avant-import_${horodatageFichier()}.json`;
+  const nom = `sauvegarde-planning-avant-modification_${horodatageFichier()}.json`;
   const blob = new Blob([JSON.stringify(construireSauvegardePlanning('Avant '+contexte))], {type:'application/json'});
   let ok = false;
   try { ok = await enregistrerFichier(nom, blob, 'Sauvegarde du planning', 'application/json', '.json'); }
