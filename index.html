@@ -991,6 +991,11 @@ tbody tr:hover td{background:#FAFAF8;}
           <input type="checkbox" id="excelImportInclurePasse" style="width:auto;" onchange="relancerAnalyseExcel()">
           <label for="excelImportInclurePasse" style="margin:0;">Inclure aussi les dates déjà passées (correction rétroactive, ex : un jour de cours resté marqué CP)</label>
         </div>
+        <div class="fg" style="display:flex;align-items:flex-start;gap:6px;">
+          <input type="checkbox" id="excelImportVideRepos" style="width:auto;margin-top:3px;" onchange="relancerAnalyseExcel()">
+          <label for="excelImportVideRepos" style="margin:0;">Une case vide = jour de repos (ex : samedi de roulement laissé vide). Seuls les jours travaillés ordinaires sont passés en repos, jamais un congé, une maladie ou un remplacement ; le détail s'affiche avant validation.</label>
+        </div>
+        <div style="font-size:11px;color:var(--muted);margin:-4px 0 10px;">Mots reconnus comme repos : REPOS, R, RP, OFF, « - », « / ».</div>
         <div class="fg" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <button class="btn btn-primary btn-sm" onclick="choisirFichierExcel()">📂 Choisir le fichier Excel…</button>
           <span id="excelImportNom" style="font-size:12px;color:var(--muted);"></span>
@@ -7100,6 +7105,10 @@ function mapExcelCellValue(rawValue, site, empFirstName){
   const raw = String(rawValue).trim();
   const v = stripAccents(raw).toUpperCase();
   if(!v) return null;
+  // Jour de repos écrit dans le fichier (ex : samedi de repos d'un roulement) : « REPOS », « R », « RP »,
+  // « OFF », « - », « / »... Sans cela ces mots étaient lus comme un prénom (« remplacé par REPOS »),
+  // ou ignorés, et le samedi restait posé comme jour travaillé (Antoine, 2026-12-18).
+  if(v.includes('REPOS') || /^(R|RP|RH|RC|RS|SR|REPO|OFF|[-–—\/\\.]+)$/.test(v)) return {type:'off'};
   if(v.includes('MALADIE')) return {type:'maladie'};
   if(v.includes('FERIE')) return {skip:true};
   // X<SITE> : renfort de cette personne sur un autre magasin ce jour-là
@@ -7124,9 +7133,10 @@ function mapExcelCellValue(rawValue, site, empFirstName){
 const IMPORT_TOUS_MAGASINS = '__tous__';
 function analyzeExcelImport(wb, site, inclurePasse){
   const el = document.getElementById('excelImportPreview');
+  const videEstRepos = document.getElementById('excelImportVideRepos')?.checked || false;
   const erreurFormat = '<div style="color:#DC2626;font-size:12px;margin-top:8px;">❌ Format non reconnu : impossible de trouver la ligne "DATES". Ce fichier suit-il le même modèle que les plannings habituels ?</div>';
   if(site!==IMPORT_TOUS_MAGASINS){
-    const res = analyserFeuilleExcel(wb.Sheets[wb.SheetNames[0]], site, inclurePasse);
+    const res = analyserFeuilleExcel(wb.Sheets[wb.SheetNames[0]], site, inclurePasse, videEstRepos);
     if(!res){ el.innerHTML = erreurFormat; return; }
     _excelImportStaging = {site, changes:res.changes};
     renderExcelImportPreview(res.changes, res.unrecognized, res.unmatchedCols, res.assumptions);
@@ -7137,7 +7147,7 @@ function analyzeExcelImport(wb, site, inclurePasse){
   wb.SheetNames.forEach(nom=>{
     const magasin = Object.keys(SC).find(s=>stripAccents(s).toLowerCase()===stripAccents(nom).trim().toLowerCase());
     if(!magasin){ ignores.push(nom); return; }
-    const res = analyserFeuilleExcel(wb.Sheets[nom], magasin, inclurePasse);
+    const res = analyserFeuilleExcel(wb.Sheets[nom], magasin, inclurePasse, videEstRepos);
     if(!res){ ignores.push(nom); return; }
     trouves.push(magasin);
     agg.changes.push(...res.changes); agg.unrecognized.push(...res.unrecognized);
@@ -7148,7 +7158,7 @@ function analyzeExcelImport(wb, site, inclurePasse){
   renderExcelImportPreview(agg.changes, agg.unrecognized, agg.unmatchedCols, [...new Set(agg.assumptions)]);
   el.insertAdjacentHTML('afterbegin', `<div style="margin-top:10px;font-size:12px;color:var(--muted);">Onglets lus : ${trouves.join(', ')}${ignores.length?` — ignorés (nom de magasin inconnu) : ${ignores.join(', ')}`:''}</div>`);
 }
-function analyserFeuilleExcel(ws, site, inclurePasse){
+function analyserFeuilleExcel(ws, site, inclurePasse, videEstRepos){
   const rows = XLSX.utils.sheet_to_json(ws, {header:1, raw:true, defval:null});
   let headerRowIdx = -1;
   for(let i=0;i<rows.length;i++){
@@ -7191,10 +7201,22 @@ function analyserFeuilleExcel(ws, site, inclurePasse){
     if(!(dateVal instanceof Date)) continue;
     const dateStr = fmt(dateVal);
     if(!inclurePasse && dateStr < todayStr) continue; // par défaut, on ne touche jamais aux dates déjà passées
+    // Ligne « renseignée » : au moins une case remplie sur cette date (sinon c'est une ligne vide de fin de fichier).
+    const ligneRenseignee = Object.keys(colMap).some(k=>{ const x=row[Number(k)]; return x!=null && String(x).trim()!==''; });
     for(const cStr of Object.keys(colMap)){
       const info = colMap[cStr];
       const raw = row[Number(cStr)];
-      if(raw==null || String(raw).trim()==='') continue; // case vide dans le fichier -> on ne touche à rien
+      if(raw==null || String(raw).trim()===''){
+        // Case vide : par défaut on ne touche à rien. Option « case vide = repos » : un jour travaillé
+        // ordinaire (jamais un congé, une maladie, un remplacement...) devient repos, sauf dimanche.
+        if(videEstRepos && ligneRenseignee && info.empId && !info.crossSite && dateVal.getDay()!==0){
+          const cur = S.planning[`${info.empId}_${dateStr}`];
+          if(cur && ['magasin','entrepotA','entrepotB'].includes(cur.type)){
+            changes.push({empId:info.empId, dateStr, empLabel:info.label, oldType:cur.type, oldSite:cur.site||site, newType:'off', newSite:site, newNote:''});
+          }
+        }
+        continue;
+      }
       if(info.isExtra) continue; // colonne "EXTRA" : renfort ponctuel non rattaché à un employé de l'appli, non importé
       if(info.unmatched){ unmatchedCols.add(info.label); continue; }
       const mapped = mapExcelCellValue(raw, site, info.firstName);
