@@ -1002,10 +1002,12 @@ tbody tr:hover td{background:#FAFAF8;}
       <div class="param-card" style="margin-top:14px;">
         <h3>📥 Exporter le planning en Excel</h3>
         <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
-          Génère un fichier Excel au même format que celui de l'import (une colonne par salarié, une ligne par jour) : vous choisissez le dossier et le nom du fichier. Le fichier d'un seul magasin peut être modifié puis réimporté ci-dessus.
+          Génère un fichier Excel au même format que celui de l'import (une colonne par salarié, une ligne par jour) : vous choisissez le dossier et le nom du fichier. Le fichier exporté peut être modifié puis réimporté ci-dessus (un magasin, ou « Tous les magasins » pour un fichier à plusieurs onglets).
         </div>
-        <div class="fg"><label>Magasin</label>
-          <select id="excelExportSite"><option value="">Tous les magasins (un onglet par magasin)</option></select>
+        <div class="fg"><label>Magasin(s) à exporter</label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;text-transform:none;letter-spacing:0;font-weight:600;margin:0 0 6px;cursor:pointer;"><input type="checkbox" id="excelExportTous" style="width:auto;" checked onchange="basculerExportTous(this.checked)"> Tous les magasins</label>
+          <div id="excelExportSites" style="display:flex;flex-wrap:wrap;gap:6px 16px;"></div>
+          <div style="font-size:11px;color:var(--muted);margin-top:4px;">Un onglet par magasin coché.</div>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
           <div class="fg" style="flex:1;min-width:140px;"><label>Du</label><input type="date" id="excelExportDu"></div>
@@ -4364,9 +4366,14 @@ function buildSelects(){
   const ficheSiteEl=document.getElementById('ficheSite');
   if(ficheSiteEl){ const prev=ficheSiteEl.value; ficheSiteEl.innerHTML=optionsSites; if(sites.includes(prev)) ficheSiteEl.value=prev; }
   const excelSiteEl=document.getElementById('excelImportSite');
-  if(excelSiteEl){ const prev=excelSiteEl.value; excelSiteEl.innerHTML='<option value="">— Choisir —</option>'+optionsSites; excelSiteEl.value=sites.includes(prev)?prev:''; }
-  const excelExpEl=document.getElementById('excelExportSite');
-  if(excelExpEl){ const prev=excelExpEl.value; excelExpEl.innerHTML='<option value="">Tous les magasins (un onglet par magasin)</option>'+optionsSites; excelExpEl.value=sites.includes(prev)?prev:''; }
+  if(excelSiteEl){ const prev=excelSiteEl.value; excelSiteEl.innerHTML='<option value="">— Choisir —</option>'+optionsSites+'<option value="__tous__">Tous les magasins (onglets nommés comme les magasins)</option>'; excelSiteEl.value=(sites.includes(prev)||prev==='__tous__')?prev:''; }
+  const excelExpEl=document.getElementById('excelExportSites');
+  if(excelExpEl){
+    const coches = new Set([...excelExpEl.querySelectorAll('input[data-site]:checked')].map(i=>i.dataset.site));
+    const premiere = !excelExpEl.dataset.init; excelExpEl.dataset.init = '1';
+    excelExpEl.innerHTML = sites.map(s=>`<label style="display:flex;align-items:center;gap:6px;font-size:13px;text-transform:none;letter-spacing:0;font-weight:400;margin:0;cursor:pointer;"><input type="checkbox" data-site="${s}" style="width:auto;" onchange="majExportTous()" ${(premiere||coches.has(s))?'checked':''}> ${s}</label>`).join('');
+    majExportTous(true);
+  }
   initExportPlanningDates();
 }
 
@@ -7114,14 +7121,40 @@ function mapExcelCellValue(rawValue, site, empFirstName){
   return null; // vraiment pas reconnu
 }
 
+const IMPORT_TOUS_MAGASINS = '__tous__';
 function analyzeExcelImport(wb, site, inclurePasse){
-  const ws = wb.Sheets[wb.SheetNames[0]];
+  const el = document.getElementById('excelImportPreview');
+  const erreurFormat = '<div style="color:#DC2626;font-size:12px;margin-top:8px;">❌ Format non reconnu : impossible de trouver la ligne "DATES". Ce fichier suit-il le même modèle que les plannings habituels ?</div>';
+  if(site!==IMPORT_TOUS_MAGASINS){
+    const res = analyserFeuilleExcel(wb.Sheets[wb.SheetNames[0]], site, inclurePasse);
+    if(!res){ el.innerHTML = erreurFormat; return; }
+    _excelImportStaging = {site, changes:res.changes};
+    renderExcelImportPreview(res.changes, res.unrecognized, res.unmatchedCols, res.assumptions);
+    return;
+  }
+  // Tous les magasins : chaque onglet est rattaché au magasin du même nom (comme à l'export).
+  const agg = {changes:[], unrecognized:[], unmatchedCols:[], assumptions:[]}, trouves = [], ignores = [];
+  wb.SheetNames.forEach(nom=>{
+    const magasin = Object.keys(SC).find(s=>stripAccents(s).toLowerCase()===stripAccents(nom).trim().toLowerCase());
+    if(!magasin){ ignores.push(nom); return; }
+    const res = analyserFeuilleExcel(wb.Sheets[nom], magasin, inclurePasse);
+    if(!res){ ignores.push(nom); return; }
+    trouves.push(magasin);
+    agg.changes.push(...res.changes); agg.unrecognized.push(...res.unrecognized);
+    agg.unmatchedCols.push(...res.unmatchedCols.map(c=>`${c} (${magasin})`)); agg.assumptions.push(...res.assumptions);
+  });
+  if(!trouves.length){ el.innerHTML = '<div style="color:#DC2626;font-size:12px;margin-top:8px;">❌ Aucun onglet ne porte le nom d\'un magasin (ex : « Breteuil », « Ham »…). Choisissez plutôt un magasin dans la liste.</div>'; return; }
+  _excelImportStaging = {site:'tous les magasins', changes:agg.changes};
+  renderExcelImportPreview(agg.changes, agg.unrecognized, agg.unmatchedCols, [...new Set(agg.assumptions)]);
+  el.insertAdjacentHTML('afterbegin', `<div style="margin-top:10px;font-size:12px;color:var(--muted);">Onglets lus : ${trouves.join(', ')}${ignores.length?` — ignorés (nom de magasin inconnu) : ${ignores.join(', ')}`:''}</div>`);
+}
+function analyserFeuilleExcel(ws, site, inclurePasse){
   const rows = XLSX.utils.sheet_to_json(ws, {header:1, raw:true, defval:null});
   let headerRowIdx = -1;
   for(let i=0;i<rows.length;i++){
     if(String(rows[i]?.[0]||'').trim().toUpperCase()==='DATES'){ headerRowIdx=i; break; }
   }
-  if(headerRowIdx===-1){ document.getElementById('excelImportPreview').innerHTML='<div style="color:#DC2626;font-size:12px;margin-top:8px;">❌ Format non reconnu : impossible de trouver la ligne "DATES". Ce fichier suit-il le même modèle que les plannings habituels ?</div>'; return; }
+  if(headerRowIdx===-1) return null;
   let nameRowIdx = headerRowIdx;
   if(!rows[headerRowIdx].slice(3).some(v=>v && String(v).trim()) && rows[headerRowIdx-1]) nameRowIdx = headerRowIdx-1;
   const nameRow = rows[nameRowIdx];
@@ -7185,8 +7218,7 @@ function analyzeExcelImport(wb, site, inclurePasse){
       changes.push({empId:info.empId, dateStr, empLabel:info.label, oldType:curType, oldSite:curSite, newType:finalType, newSite:finalSite, newNote:finalNote});
     }
   }
-  _excelImportStaging = {site, changes};
-  renderExcelImportPreview(changes, unrecognized, [...unmatchedCols], [...assumptionsUsed]);
+  return {changes, unrecognized, unmatchedCols:[...unmatchedCols], assumptions:[...assumptionsUsed]};
 }
 
 function renderExcelImportPreview(changes, unrecognized, unmatchedCols, assumptions){
@@ -7363,13 +7395,16 @@ function codeExportCellule(c, siteFeuille){
 }
 async function exporterPlanningExcel(){
   if(typeof XLSX==='undefined'){ toast('❌ La librairie Excel ne s\'est pas chargée (vérifiez votre connexion internet)'); return; }
-  const siteSel = document.getElementById('excelExportSite').value;
+  const cases = [...document.querySelectorAll('#excelExportSites input[data-site]')];
+  const sitesCoches = cases.filter(i=>i.checked).map(i=>i.dataset.site);
+  if(!sitesCoches.length){ toast('⚠️ Cochez au moins un magasin à exporter'); return; }
+  const tousCoches = sitesCoches.length===cases.length;
   const du = document.getElementById('excelExportDu').value, au = document.getElementById('excelExportAu').value;
   if(!du || !au || au<du){ toast('⚠️ Choisissez une période valide (du … au …)'); return; }
   if((new Date(au+'T12:00') - new Date(du+'T12:00'))/86400000 > 800){ toast('⚠️ Période trop longue (2 ans maximum)'); return; }
   const wb = XLSX.utils.book_new();
   const jours = ['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'];
-  const sites = siteSel ? [siteSel] : Object.keys(SC);
+  const sites = sitesCoches;
   let nbFeuilles = 0;
   sites.forEach(site=>{
     const emps = activeEmployees().filter(e=>e.site===site);
@@ -7388,8 +7423,18 @@ async function exporterPlanningExcel(){
   });
   if(!nbFeuilles){ toast('Aucun salarié actif à exporter pour ce choix'); return; }
   const out = XLSX.write(wb, {bookType:'xlsx', type:'array'});
-  const nom = `planning${siteSel?'-'+stripAccents(siteSel).toLowerCase().replace(/\s+/g,'-'):'-tous-magasins'}_${du}_${au}.xlsx`;
+  const suffixeSites = tousCoches ? 'tous-magasins' : sitesCoches.map(s=>stripAccents(s).toLowerCase().replace(/\s+/g,'-')).join('-');
+  const nom = `planning-${suffixeSites}_${du}_${au}.xlsx`;
   if(await enregistrerFichier(nom, new Blob([out],{type:MIME_XLSX}), 'Fichier Excel', MIME_XLSX, '.xlsx')) toast('📥 Planning exporté : '+nom, 4000);
+}
+// Cases « magasins » de l'export : « Tous » coche/décoche tout ; la case « Tous » suit l'état des magasins.
+function basculerExportTous(coche){
+  document.querySelectorAll('#excelExportSites input[data-site]').forEach(i=>{ i.checked = coche; });
+}
+function majExportTous(){
+  const cases = [...document.querySelectorAll('#excelExportSites input[data-site]')];
+  const tous = document.getElementById('excelExportTous');
+  if(tous) tous.checked = cases.length>0 && cases.every(i=>i.checked);
 }
 // Dates par défaut de l'export : du début du mois en cours à la fin du mois suivant.
 function initExportPlanningDates(){
