@@ -7341,7 +7341,8 @@ function codeExportCellule(c, siteFeuille){
   if(!c) return '';
   const t = c.type;
   if(t==='off') return /^Remplacé\(e\) par /.test(c.note||'') ? c.note.replace(/^Remplacé\(e\) par /,'') : '';
-  if(t==='magasin' || t==='entrepotA') return 'X';
+  if(t==='magasin') return 'X';
+  if(t==='entrepotA') return siteFeuille==='Entrepôt' ? 'X' : '(Entrepôt A)';
   if(t==='entrepotB') return siteFeuille==='Entrepôt' ? '10H' : '(Entrepôt B)';
   if(t==='maladie') return 'MALADIE';
   if(t==='conge') return 'CP';
@@ -7356,7 +7357,9 @@ function codeExportCellule(c, siteFeuille){
   const lbl = getAllTypes().find(x=>x.key===t)?.label || t;
   // Garde-fou : un libellé contenant « CP », « X »+magasin, « VIP »... serait relu comme un vrai code.
   const candidat = '('+lbl+')';
-  return mapExcelCellValue(candidat, siteFeuille, '') ? '(autre absence)' : candidat;
+  const relu = mapExcelCellValue(candidat, siteFeuille, '');
+  if(relu && relu.skip) return 'FERIE'; // jour férié : l'import l'ignore (calculé par l'appli)
+  return relu ? '(autre absence)' : candidat;
 }
 async function exporterPlanningExcel(){
   if(typeof XLSX==='undefined'){ toast('❌ La librairie Excel ne s\'est pas chargée (vérifiez votre connexion internet)'); return; }
